@@ -97,6 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showWelcomeOnce(user);
       setupThemeToggle();
       setupProfileModal();
+      loadSnow();   // Christmas snowfall (js/snow.js) - remove this line to disable
     })
     .catch(err => {
       console.error('Sidebar error:', err);
@@ -106,6 +107,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
+
+// ===== Christmas snow (separate file, loaded on demand) =====
+function loadSnow() {
+  if (window.startSidebarSnow) { window.startSidebarSnow(); return; }
+  const s = document.createElement('script');
+  s.src = SITE_ROOT + 'js/snow.js?v=30';
+  s.onload = () => window.startSidebarSnow && window.startSidebarSnow();
+  document.head.appendChild(s);
+}
 
 // ===== Helper: Stored user (safe parse) =====
 function getStoredUser() {
