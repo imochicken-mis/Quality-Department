@@ -239,121 +239,6 @@
     bar.appendChild(wrap);
   }
 
-  // Jingle Bells played as soft synthesized tones (Web Audio, no audio file).
-  // Browsers only allow sound after a click/key press, so it starts on the first one.
-  // Plays on the LOGIN page only; it stops by itself when the user logs in (page changes).
-  function addJingleMusic() {
-    if (document.querySelector('.xmas-music-btn')) return;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-
-    const N = { C: 261.63, D: 293.66, E: 329.63, F: 349.23, G: 392.0 };
-    // [note, beats]  (quarter note = 1 beat)
-    const tune = [
-      ['E',1],['E',1],['E',2], ['E',1],['E',1],['E',2], ['E',1],['G',1],['C',1.5],['D',.5], ['E',4],
-      ['F',1],['F',1],['F',1.5],['F',.5], ['F',1],['E',1],['E',1],['E',.5],['E',.5],
-      ['E',1],['D',1],['D',1],['E',1], ['D',2],['G',2],
-      ['E',1],['E',1],['E',2], ['E',1],['E',1],['E',2], ['E',1],['G',1],['C',1.5],['D',.5], ['E',4],
-      ['F',1],['F',1],['F',1.5],['F',.5], ['F',1],['E',1],['E',1],['E',.5],['E',.5],
-      ['G',1],['G',1],['F',1],['D',1], ['C',4]
-    ];
-    const BEAT = 0.34, VOL = 0.09;
-    let ctx = null, loopTimer = 0;
-    let on = true;
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'xmas-music-btn';
-    const st = document.createElement('style');
-    st.textContent =
-      '.xmas-music-btn{position:fixed;right:18px;bottom:60px;width:42px;height:42px;border-radius:50%;' +
-      'border:2px solid #fff;background:linear-gradient(135deg,#dc2626,#991b1b);color:#fff;cursor:pointer;' +
-      'display:flex;align-items:center;justify-content:center;z-index:9990;padding:0;' +
-      'box-shadow:0 6px 16px rgba(0,0,0,.3);transition:transform .15s}' +
-      '.xmas-music-btn:hover{transform:scale(1.08)}' +
-      '.xmas-music-btn.off{background:#64748b}' +
-      '.xmas-music-btn.off::after{content:"";position:absolute;width:30px;height:2.5px;background:#fff;' +
-      'transform:rotate(-45deg);border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.25)}' +
-      '@media print{.xmas-music-btn{display:none!important}}';
-    document.head.appendChild(st);
-    btn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-      '<path d="M12 2a1.5 1.5 0 0 1 1.5 1.5v.7C16.4 5 18 7.4 18 10.5V15l2 2.5v1H4v-1L6 15v-4.5C6 7.4 7.600 5 10.500 4.200v-.7A1.500 1.500 0 0 1 12 2z"/>' +
-      '<path d="M9.800 20h4.400a2.200 2.200 0 0 1-4.400 0z"/></svg>';
-
-    // bell-like "ting": inharmonic sine partials with a quick strike and a ringing decay,
-    // plus a tiny high shimmer so it sounds like little sleigh bells
-    function note(freq, t, dur) {
-      const f = freq * 2;                                   // bells sit an octave higher
-      const ring = Math.min(1.1, 0.45 + dur * 0.35);        // how long the ting rings
-      [[1, 1], [2.76, 0.45], [5.4, 0.22], [8.93, 0.1]].forEach(function (p) {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'sine';
-        o.frequency.value = f * p[0];
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(VOL * 1.6 * p[1], t + 0.004);   // sharp strike
-        g.gain.exponentialRampToValueAtTime(0.0001, t + ring / (0.6 + p[0] * 0.25));
-        o.connect(g); g.connect(ctx.destination);
-        o.start(t); o.stop(t + ring + 0.1);
-      });
-      // shimmer: two quick detuned high pings (the "jingle")
-      [0, 0.035].forEach(function (d, i) {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'sine';
-        o.frequency.value = f * 4.1 + i * 37;
-        g.gain.setValueAtTime(0.0001, t + d);
-        g.gain.exponentialRampToValueAtTime(VOL * 0.35, t + d + 0.004);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.18);
-        o.connect(g); g.connect(ctx.destination);
-        o.start(t + d); o.stop(t + d + 0.25);
-      });
-    }
-    function playOnce() {
-      if (!ctx) return;
-      let t = ctx.currentTime + 0.15, total = 0;
-      tune.forEach(function (n) {
-        const d = n[1] * BEAT;
-        note(N[n[0]], t + total, d);
-        total += d;
-      });
-      loopTimer = setTimeout(playOnce, (total + 3) * 1000);   // repeat after a short pause
-    }
-    function start() {
-      if (ctx || !on) return;
-      ctx = new AC();
-      if (ctx.state === 'suspended') ctx.resume();
-      playOnce();
-    }
-    function stop() {
-      clearTimeout(loopTimer);
-      if (ctx) { ctx.close(); ctx = null; }
-    }
-    function refresh() {
-      btn.classList.toggle('off', !on);
-      btn.title = on ? 'Jingle Bells: on (click to mute)' : 'Jingle Bells: off (click to play)';
-      btn.setAttribute('aria-label', btn.title);
-    }
-    btn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      on = !on;
-      try { localStorage.setItem('xmasMusic', on ? 'on' : 'off'); } catch (err) {}
-      if (on) start(); else stop();
-      refresh();
-    });
-    // first click / key press anywhere starts the music (browser rule)
-    function firstGesture() {
-      document.removeEventListener('pointerdown', firstGesture, true);
-      document.removeEventListener('keydown', firstGesture, true);
-      if (on) start();
-    }
-    document.addEventListener('pointerdown', firstGesture, true);
-    document.addEventListener('keydown', firstGesture, true);
-    document.addEventListener('visibilitychange', function () {
-      if (!ctx) return;
-      if (document.hidden) ctx.suspend(); else ctx.resume();
-    });
-    refresh();
-  }
-
   // Santa-sleigh picture next to the lock icon above the login form (December only).
   // Nothing is added if the picture file is missing.
   function addSleighIcon() {
@@ -377,7 +262,7 @@
 
   function start() {
     if (isLogin) addSleighIcon();
-    if (isLogin) { addLoginDecor(); addTitleHat(); addHangingOrnaments(); addLoginFlakes(); addJingleMusic(); return; }   // login page: no snow (white background)
+    if (isLogin) { addLoginDecor(); addTitleHat(); addHangingOrnaments(); addLoginFlakes(); return; }   // login page: no snow (white background)
     addSantaHat();
     if (reduceMotion) return;   // hat is static; snow is animated
     if (document.querySelector('.snow-canvas')) return;

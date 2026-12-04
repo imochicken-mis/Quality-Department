@@ -112,7 +112,7 @@ document.addEventListener('DOMContentLoaded', () => {
 function loadSnow() {
   if (window.startSidebarSnow) { window.startSidebarSnow(); return; }
   const s = document.createElement('script');
-  s.src = SITE_ROOT + 'js/snow.js?v=30';
+  s.src = SITE_ROOT + 'js/snow.js?v=31';
   s.onload = () => window.startSidebarSnow && window.startSidebarSnow();
   document.head.appendChild(s);
 }

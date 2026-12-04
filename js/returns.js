@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ===== "Already saved" (gray) state =====
-  const isSaved = r => ['meatTemp', 'coolRoom', 'rework', 'itemToRework', 'rejection']
+  const isSaved = r => !r.isNew && ['meatTemp', 'coolRoom', 'rework', 'itemToRework', 'rejection']
     .some(k => String(r[k] == null ? '' : r[k]).trim() !== '');
   const extraBox = document.querySelector('.returns-extra');
   const savedNote = $('retSavedNote');
@@ -219,7 +219,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ===== Add New (no data for this date + rep: enter the whole set, saved as new rows) =====
-  const blankRow = () => ({ isNew: true, rowIndex: null, grNo: '', batchNo: '', itemName: '', qty: '',
+  // GR No is pre-filled from the existing rows of this date + rep (can still be changed)
+  const blankRow = () => ({ isNew: true, rowIndex: null,
+    grNo: ((rows.find(r => !r.isNew) || {}).grNo) || '', batchNo: '', itemName: '', qty: '',
     truckNo: '', coolRoom: '', rework: '', itemToRework: '', rejection: '', vehicleTemp: '', meatTemp: '' });
 
   const newItemSelect = (i, selected) =>
@@ -231,6 +233,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Re-draw the table without losing what was typed (rows are copied back from the boxes first)
   function rerenderKeep() {
     rows.forEach((r, i) => {
+      if (!rw[i]) return;   // row just added: it has no boxes on the page yet
       r.coolRoom = val('coolRoom', i);
       r.rejection = val('rejection', i);
       r.meatTemp = val('meatTemp', i);
@@ -238,9 +241,13 @@ document.addEventListener('DOMContentLoaded', () => {
       r.itemToRework = reworkText(rw[i]);
     });
     const t = $('retTruck').value, v = $('retVehicleTemp').value;
+    const wasEdit = editMode, wasBq = bqOn, keepLoaded = loaded.slice();
     render();
+    loaded = keepLoaded;            // render() resets it; keep the original Batch No / Qty to detect edits
     $('retTruck').value = t;
     $('retVehicleTemp').value = v;
+    if (wasEdit) enableEdit();      // keep saved rows unlocked if the user was editing them
+    if (wasBq) setBq(true);
   }
 
   $('retAddNew').addEventListener('click', async () => {
@@ -252,13 +259,20 @@ document.addEventListener('DOMContentLoaded', () => {
     $('retVehicleTemp').value = '';
     show('table');
   });
-  $('retAddRow').addEventListener('click', () => { rows.push(blankRow()); rerenderKeep(); });
+  $('retAddRow').addEventListener('click', () => {
+    rows.push(blankRow());
+    loaded.push({ batchNo: '', qty: '' });
+    rerenderKeep();
+    const sel = $('retBody').querySelector('tr:last-child .ret-input');   // focus the new row's first box
+    if (sel) sel.focus();
+  });
   $('retBody').addEventListener('click', e => {
     const rm = e.target.closest('[data-rm]');
     if (!rm || rows.length < 2) return;
     const i = +rm.dataset.rm;
     rerenderKeep();            // copy typed values first, then drop the row
     rows.splice(i, 1);
+    loaded.splice(i, 1);
     rerenderKeep();
   });
 
@@ -330,6 +344,7 @@ document.addEventListener('DOMContentLoaded', () => {
     bqOn = on;
     const trs = $('retBody').querySelectorAll('tr');
     rows.forEach((r, i) => {
+      if (r.isNew) return;          // new rows always have their own Batch No / Qty boxes
       const tds = trs[i].children;
       tds[2].innerHTML = on
         ? `<input type="text" class="ret-input" data-f="batchNo" data-i="${i}" value="${esc(r.batchNo)}" />`
@@ -351,7 +366,7 @@ document.addEventListener('DOMContentLoaded', () => {
     bqOn = false;
     bqBtn.innerHTML = '&#9998; Edit Batch No / Qty';
     bqBtn.style.display = addMode ? 'none' : '';
-    $('retAddRow').style.display = addMode ? '' : 'none';
+    $('retAddRow').style.display = '';   // Add Row is available with or without existing data
     loaded = rows.map(r => ({ batchNo: r.batchNo, qty: r.qty }));
     rw =rows.map(r => parseRework(r.rework, r.itemToRework));
     $('retBody').innerHTML = rows.map((r, i) => `
@@ -440,6 +455,17 @@ document.addEventListener('DOMContentLoaded', () => {
   // ===== Save =====
   $('retSaveBtn').addEventListener('click', async () => {
     if (addMode) { await saveNew(); return; }
+
+    // Rows added with "+ Add Row" next to the existing data (inserted under this date + rep in the sheet)
+    const hasNew = rows.some(r => r.isNew);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.isNew && (!String(r.batchNo).trim() || !r.itemName || !(n(r.qty) > 0))) {
+        alert(`Row ${i + 1}: Batch No, Item and Qty are required`);
+        return;
+      }
+    }
+
     const pvSections = rows.map((r, i) => {
       const rew = reworkTotal(i), rej = n(val('rejection', i));
       const bal = r2(n(r.qty) - n(val('coolRoom', i)) - rew - rej);
@@ -459,7 +485,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (!(await confirmSave({
       title: 'Confirm Save — Sales Returns',
-      subtitle: editMode ? 'The saved data for this date will be replaced with this new data' : 'Please review before saving',
+      subtitle: hasNew ? 'New rows will be added under the existing data for this date and rep'
+        : editMode ? 'The saved data for this date will be replaced with this new data' : 'Please review before saving',
       meta: [
         { label: '📅 Date', value: dateInput.value.split('-').reverse().join('-') },
         { label: 'Rep', value: esc(repSelect.value) },
@@ -470,33 +497,65 @@ document.addEventListener('DOMContentLoaded', () => {
     }))) return;
 
 
-    const updates = rows.map((r, i) => ({
-      rowIndex: r.rowIndex,
-      // Batch No / Qty are sent only when changed (they replace the old value in the sheet)
-      ...(String(r.batchNo).trim() !== String(loaded[i].batchNo).trim() ? { batchNo: String(r.batchNo).trim() } : {}),
-      ...(String(r.qty).trim() !== String(loaded[i].qty).trim() ? { qty: String(r.qty).trim() } : {}),
+    const rowData = (r, i) => ({
       meatTemp: val('meatTemp', i),
       coolRoom: val('coolRoom', i),
       rework: reworkHasQty(i) ? reworkTotal(i) : '',
       itemToRework: reworkText(rw[i]),
       rejection: val('rejection', i)
-    }));
+    });
+    const updates = rows.map((r, i) => r.isNew ? null : ({
+      rowIndex: r.rowIndex,
+      // Batch No / Qty are sent only when changed (they replace the old value in the sheet)
+      ...(String(r.batchNo).trim() !== String(loaded[i].batchNo).trim() ? { batchNo: String(r.batchNo).trim() } : {}),
+      ...(String(r.qty).trim() !== String(loaded[i].qty).trim() ? { qty: String(r.qty).trim() } : {}),
+      ...rowData(r, i)
+    })).filter(Boolean);
+    const newRows = rows.map((r, i) => r.isNew ? {
+      grNo: r.grNo, batchNo: r.batchNo, itemName: r.itemName, qty: r.qty, ...rowData(r, i)
+    } : null).filter(Boolean);
 
 
 
     const btn = $('retSaveBtn'), orig = btn.innerHTML;
     btn.innerHTML = 'Saving...'; btn.disabled = true;
     try {
-      await fetch(API_URL_RETURNS, {
-        method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
-        body: JSON.stringify({
-          action: 'saveReturnsData',
-          truckNo: formatTruck($('retTruck').value),
-          vehicleTemp: $('retVehicleTemp').value,
-          updates
-        })
+      const body = JSON.stringify({
+        action: 'saveReturnsData',
+        truckNo: formatTruck($('retTruck').value),
+        vehicleTemp: $('retVehicleTemp').value,
+        updates,
+        ...(newRows.length ? { date: dateInput.value, rep: repSelect.value, newRows } : {})
       });
+      if (newRows.length) {
+        // Read the server's answer so a failed / old-version script is not reported as "saved"
+        let res = null;
+        try {
+          res = await (await fetch(API_URL_RETURNS, {
+            method: 'POST', headers: { 'Content-Type': 'text/plain' }, body
+          })).json();
+        } catch (e) { /* answer not readable (CORS) - the request itself was still sent */ }
+        if (res && res.success === false) {
+          alert('Save failed: ' + (res.error || 'Unknown error'));
+          btn.innerHTML = orig; btn.disabled = false; return;
+        }
+        if (res && res.success && !/added/.test(res.message || '')) {
+          alert('The new rows were NOT added. The Apps Script is running an old version.\n' +
+            'Deploy it again (Deploy > Manage deployments > Edit > New version) and make sure the URL in returns.js / users.js matches.');
+          btn.innerHTML = orig; btn.disabled = false; return;
+        }
+      } else {
+        await fetch(API_URL_RETURNS, {
+          method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body
+        });
+      }
       showSaveSuccessMessage(btn);
+      if (newRows.length) {
+        // reload: the new rows now come from the sheet like any other data
+        setTimeout(loadRows, 3000);
+        btn.innerHTML = orig; btn.disabled = false;
+        return;
+      }
       loaded = rows.map(r => ({ batchNo: r.batchNo, qty: r.qty }));
       setBq(false);
       markAllSaved();
