@@ -1066,6 +1066,20 @@ function buildNavLinks(user) {
       );
     }
   }
+  // Owner view: the user groups show in order User 1, User 2, ... User 6
+  if (isOwner) {
+    const groupRank = item => {
+      if (item.group === 'KPI') return -1;   // KPI set goes to the top
+      if (!item.group) return 0;
+      const m = /^User(\d+)$/.exec(item.group);
+      return m ? Number(m[1]) : 100;
+    };
+    items = items
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => (groupRank(a.item) - groupRank(b.item)) || (a.index - b.index))
+      .map(entry => entry.item);
+  }
+
   const seen = new Set();
   let html = '';
 
